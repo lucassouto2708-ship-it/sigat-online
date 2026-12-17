@@ -71,7 +71,7 @@ function ir(nome, param) {
   if (nome === "termos") carregarTermos();
   if (nome === "termo") abrirTermo(param);
   if (nome === "servidores") carregarServidores();
-  if (nome === "agenda") abrirEnvioAgenda();
+  if (nome === "agenda") abrirEnvioAgenda(param);
 }
 
 document.querySelectorAll(".menu button").forEach((b) => b.addEventListener("click", () => ir(b.dataset.ir)));

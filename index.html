@@ -69,6 +69,7 @@
         </div>
         <div class="botoes">
           <button class="btn sec pequeno" id="agenda-ver-imagem" hidden>Ver imagem da agenda</button>
+          <button class="btn sec pequeno so-admin" id="agenda-editar" hidden>Editar agenda</button>
           <button class="btn pequeno so-admin" id="agenda-enviar">Enviar agenda da semana</button>
         </div>
         <div id="agenda-imagem" hidden></div>
@@ -159,16 +160,18 @@
 
     <!-- Enviar agenda semanal (admin) -->
     <div id="view-agenda" class="view" hidden>
-      <h1>Enviar agenda da semana</h1>
-      <div class="cartao">
+      <h1 id="agenda-h1">Enviar agenda da semana</h1>
+      <div class="cartao" id="agenda-envio-cartao">
         <p style="margin-top:0">Escolha a imagem da agenda (JPG ou PNG). O sistema lê os técnicos e os destinos de cada dia;
           confira e corrija o que for preciso antes de salvar.</p>
         <input type="file" id="agenda-arquivo" accept="image/jpeg,image/png">
+        <div class="botoes"><button type="button" class="btn sec pequeno" id="agenda-manual">Preencher sem foto</button></div>
         <div id="agenda-progresso" hidden><progress id="agenda-barra" max="1" value="0"></progress> <span id="agenda-etapa"></span></div>
         <div id="agenda-msg"></div>
       </div>
       <form id="form-agenda" class="cartao" hidden>
-        <h2>Conferência</h2>
+        <h2 id="agenda-conf-titulo">Conferência</h2>
+        <details id="agenda-conf-img" hidden><summary>Ver a imagem para comparar</summary><img class="agenda-img" alt="Imagem da agenda" id="agenda-conf-foto"></details>
         <div class="campos">
           <div><label for="agenda-semana">Segunda-feira da semana *</label><input id="agenda-semana" type="date" required></div>
         </div>
