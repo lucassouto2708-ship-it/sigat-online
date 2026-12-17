@@ -35,6 +35,7 @@ async function carregarAgenda() {
   $("agenda-imagem").hidden = true;
   $("agenda-imagem").innerHTML = "";
   $("agenda-ver-imagem").hidden = true;
+  $("agenda-editar").hidden = true;
   quadro.innerHTML = '<p class="vazio">Carregando…</p>';
 
   const semana = agendaSemana;
@@ -47,6 +48,7 @@ async function carregarAgenda() {
     return;
   }
   $("agenda-ver-imagem").hidden = false;
+  $("agenda-editar").hidden = false;
 
   const [itens, termos] = await Promise.all([
     sb.from("agenda_itens").select("*").eq("agenda_id", ag.id).order("id"),
@@ -111,6 +113,7 @@ async function carregarAgenda() {
 $("agenda-ant").addEventListener("click", () => { agendaSemana = somarDias(agendaSemana, -7); carregarAgenda(); });
 $("agenda-prox").addEventListener("click", () => { agendaSemana = somarDias(agendaSemana, 7); carregarAgenda(); });
 $("agenda-enviar").addEventListener("click", () => ir("agenda"));
+$("agenda-editar").addEventListener("click", () => ir("agenda", { editar: agendaSemana }));
 $("agenda-ver-imagem").addEventListener("click", async () => {
   const box = $("agenda-imagem");
   if (!box.hidden) { box.hidden = true; return; }
@@ -126,16 +129,71 @@ $("agenda-ver-imagem").addEventListener("click", async () => {
 // ---------------------------------------------------------------------
 // Envio da agenda (admin): imagem -> leitura -> conferência -> salvar
 // ---------------------------------------------------------------------
-let envio = { imagem: null, perfis: [] };
+let envio = { imagem: null, perfis: [], editando: null };
 
-function abrirEnvioAgenda() {
-  envio = { imagem: null, perfis: [] };
+async function carregarPerfisEDestinos() {
+  const [perfis, usados] = await Promise.all([
+    sb.from("perfis").select("id, nome, ativo").order("nome"),
+    sb.from("agenda_itens").select("destino").order("id", { ascending: false }).limit(1000),
+  ]);
+  envio.perfis = (perfis.data || []).filter((p) => p.ativo);
+  envio.conhecidos = [...new Set([...DESTINOS_PADRAO, ...(usados.data || []).map((x) => x.destino)])];
+}
+
+// Mostra o formulário de conferência/edição com as linhas dadas
+function mostrarConferencia(linhas, semana, imagem) {
+  $("agenda-semana").value = semana;
+  cabecalhoConferencia();
+  $("agenda-conf-lista").innerHTML = linhas.map(linhaConferencia).join("");
+  if (!$("agenda-destinos")) document.body.insertAdjacentHTML("beforeend", '<datalist id="agenda-destinos"></datalist>');
+  $("agenda-destinos").innerHTML = envio.conhecidos.map((d) => `<option value="${esc(d)}">`).join("");
+  ligarRemover();
+  $("agenda-conf-img").hidden = !imagem;
+  $("agenda-conf-img").open = false;
+  if (imagem) $("agenda-conf-foto").src = imagem;
+  $("form-agenda").hidden = false;
+}
+
+function abrirEnvioAgenda(param) {
+  envio = { imagem: null, perfis: [], conhecidos: [], editando: null };
   $("agenda-arquivo").value = "";
   $("agenda-progresso").hidden = true;
   $("form-agenda").hidden = true;
+  $("agenda-h1").textContent = "Enviar agenda da semana";
+  $("agenda-conf-titulo").textContent = "Conferência";
+  $("agenda-envio-cartao").hidden = false;
   mensagem("agenda-msg", "");
   mensagem("agenda-salvar-msg", "");
+  if (param?.editar) editarAgendaExistente(param.editar);
 }
+
+// Abre a agenda já salva para corrigir (sem precisar de nova foto)
+async function editarAgendaExistente(semana) {
+  $("agenda-h1").textContent = "Editar agenda da semana";
+  $("agenda-conf-titulo").textContent = `Editar agenda de ${dataBR(semana)} a ${dataBR(somarDias(semana, 4))}`;
+  mensagem("agenda-msg", "Carregando agenda…", "aviso");
+  await carregarPerfisEDestinos();
+  const { data: ag, error } = await sb.from("agendas").select("id, imagem").eq("semana_inicio", semana).maybeSingle();
+  if (error || !ag) { mensagem("agenda-msg", error ? textoErro(error) : "Agenda não encontrada."); return; }
+  const { data: itens, error: e2 } = await sb.from("agenda_itens").select("*").eq("agenda_id", ag.id).order("id");
+  if (e2) { mensagem("agenda-msg", textoErro(e2)); return; }
+  envio.editando = semana;
+  const mapa = new Map();
+  for (const it of itens) {
+    if (!mapa.has(it.tecnico_nome)) mapa.set(it.tecnico_nome, { nome: it.tecnico_nome, servidor_id: it.servidor_id || "", dias: ["", "", "", "", ""] });
+    const k = Math.round((new Date(it.data + "T12:00:00Z") - new Date(semana + "T12:00:00Z")) / 86400000);
+    if (k >= 0 && k < 5) mapa.get(it.tecnico_nome).dias[k] = it.destino;
+  }
+  mensagem("agenda-msg", "Corrija o que precisar abaixo e clique em Salvar. Se quiser, envie uma nova foto para trocar a imagem (isso relê a agenda e substitui o que está na tela).", "ok");
+  mostrarConferencia([...mapa.values()], semana, ag.imagem);
+}
+
+$("agenda-manual").addEventListener("click", async () => {
+  mensagem("agenda-msg", "");
+  await carregarPerfisEDestinos();
+  envio.imagem = null;
+  mostrarConferencia(envio.perfis.map((p) => ({ nome: p.nome, servidor_id: p.id, dias: ["", "", "", "", ""] })), segundaDaSemana(hojeISO()), null);
+});
 
 // Reduz a imagem para guardar no banco (JPEG, até 1800 px de largura)
 function comprimirImagem(arquivo) {
@@ -198,12 +256,9 @@ $("agenda-arquivo").addEventListener("change", async () => {
   $("agenda-progresso").hidden = false;
   const progresso = (f, texto) => { $("agenda-barra").value = f; $("agenda-etapa").textContent = texto; };
 
-  const [perfis, usados] = await Promise.all([
-    sb.from("perfis").select("id, nome, ativo").order("nome"),
-    sb.from("agenda_itens").select("destino").order("id", { ascending: false }).limit(1000),
-  ]);
-  envio.perfis = (perfis.data || []).filter((p) => p.ativo);
-  const conhecidos = [...new Set([...DESTINOS_PADRAO, ...(usados.data || []).map((x) => x.destino)])];
+  envio.editando = null;
+  await carregarPerfisEDestinos();
+  const conhecidos = envio.conhecidos;
   let lidos = null;
   try {
     envio.imagem = await comprimirImagem(arquivo);
@@ -225,13 +280,7 @@ $("agenda-arquivo").addEventListener("change", async () => {
     linhas = envio.perfis.map((p) => ({ nome: p.nome, servidor_id: p.id, dias: ["", "", "", "", ""] }));
   }
 
-  $("agenda-semana").value = lidos?.segunda || segundaDaSemana(hojeISO());
-  cabecalhoConferencia();
-  $("agenda-conf-lista").innerHTML = linhas.map(linhaConferencia).join("");
-  if (!$("agenda-destinos")) document.body.insertAdjacentHTML("beforeend", '<datalist id="agenda-destinos"></datalist>');
-  $("agenda-destinos").innerHTML = conhecidos.map((d) => `<option value="${esc(d)}">`).join("");
-  ligarRemover();
-  $("form-agenda").hidden = false;
+  mostrarConferencia(linhas, lidos?.segunda || segundaDaSemana(hojeISO()), envio.imagem);
 });
 
 $("form-agenda").addEventListener("submit", async (e) => {
@@ -255,7 +304,7 @@ $("form-agenda").addEventListener("submit", async (e) => {
   if (!itens.length) return mensagem("agenda-salvar-msg", "A agenda está vazia.");
 
   const { data: existe } = await sb.from("agendas").select("id").eq("semana_inicio", semana).maybeSingle();
-  if (existe && !confirm(`Já existe uma agenda para a semana de ${dataBR(semana)}. Substituir pela nova?`)) return;
+  if (existe && semana !== envio.editando && !confirm(`Já existe uma agenda para a semana de ${dataBR(semana)}. Substituir pela nova?`)) return;
 
   $("agenda-salvar").disabled = true;
   const { error } = await sb.rpc("salvar_agenda", { p_semana: semana, p_imagem: envio.imagem, p_itens: itens });
